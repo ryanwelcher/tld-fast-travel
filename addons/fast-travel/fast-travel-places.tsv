@@ -1,0 +1,55 @@
+# Fast travel locations: the main bases in each region.
+#
+# One place a line, three columns separated by tabs:
+#   1. the region's outdoor scene
+#   2. how the place is recognised: its scene name, its save name, or
+#      "name:" followed by the name the game shows for it
+#   3. the name shown on the Fast Travel page
+#
+# A place with no door of its own (part of the outdoor area, no loading
+# screen) is given as a point instead: "at:x,y,z" or "at:x,y,z,radius", in
+# metres, radius 8 if left out. Stand in the place, open the Fast Travel page,
+# and host.log gives the "at:" value for where you are standing.
+#
+# A listed place can be travelled to once you have been inside it. When you
+# walk into a place that is not listed here, host.log gives its name, scene
+# and region, ready to be added.
+#
+# Mystery Lake
+LakeRegion	CampOffice	Camp Office
+LakeRegion	SafeHouseA	Trapper's Homestead
+LakeRegion	Dam	Carter Hydro Dam
+# Coastal Highway
+CoastalRegion	QuonsetGasStation	Quonset Garage
+CoastalRegion	CoastalHouseE_7f711684-d613-484a-9a38-51f11e4f20c4	Misanthrope's Homestead
+CoastalRegion	CoastalHouseE_6590f7e3-d97a-4e34-a71f-62e55d9330e8	Jackrabbit Island
+CoastalRegion	LakeCabinB_22341ddb-8883-43e8-9225-ff52601714dd	Fishing Camp
+# Pleasant Valley
+RuralRegion	FarmHouseA	Pleasant Valley Farmstead
+RuralRegion	CommunityHallA	Thomson's Crossing Community Hall
+RuralRegion	RadioControlHut	Signal Hill
+RuralRegion	name:Draft Dodger's Cabin	Draft Dodger's Cabin
+# Desolation Point
+WhalingStationRegion	LighthouseA	Lonely Lighthouse
+WhalingStationRegion	WhalingWarehouseA	Hibernia Processing
+WhalingStationRegion	WhalingShipA	The Riken
+# Broken Railroad
+TracksRegion	MaintenanceShedA	Maintenance Yard
+TracksRegion	HuntingLodgeA	Hunting Lodge
+# Bleak Inlet
+CanneryRegion	TrailerC_b23e1cb0-8753-4ae9-8ca9-186d23cc4779	Cannery Worker Residences
+# Timberwolf Mountain
+CrashMountainRegion	name:Mountaineer's Hut	Mountaineer's Hut
+# Mountain Town
+MountainTownRegion	name:Grey Mother's House	Grey Mother's House
+MountainTownRegion	name:Paradise Meadows Farm	Paradise Meadows Farm
+MountainTownRegion	name:Orca Gas Station	Orca Gas Station
+# Blackrock
+BlackrockPrisonSurvivalZone	BlackrockInteriorASurvival	Blackrock Prison
+BlackrockPrisonSurvivalZone	BlackrockSteamTunnelsASurvival	Steam Tunnels (Ammunition Workbench)
+BlackrockRegion	RadioControlHutC	Old Substation
+# Ash Canyon
+AshCanyonRegion	AshWoodCabinA_a0f6620f-e76e-4e5b-9622-62e98ca9ca76	Homesteader's Respite
+AshCanyonRegion	WoodCabinB_c4d252c8-2ea8-4d08-bf4c-75ccd24529ec	Foreman's Retreat
+AshCanyonRegion	AshCabinD_f1126dbf-566e-4ef6-bbde-d5d9b95b53a4	Miner's Folly
+AshCanyonRegion	AshCaveA	Cave to Timberwolf Mountain
