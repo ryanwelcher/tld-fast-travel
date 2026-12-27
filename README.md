@@ -159,6 +159,10 @@ To go back to a backup, quit the game and copy the folder's contents over `~/.lo
 - A place can only be a hub if the page has a row for its region. The addon adds rows for Blackrock and the DLC regions; places in transition zones cannot be hubs.
 - A place with no interior of its own can only be a hub if the names file gives it as a point (see the comments in `fast-travel-places.tsv`). None is defined yet, so regions such as Forlorn Muskeg and Hushed River Valley have no hub.
 
+## Development notes
+
+[docs/NOTES.md](docs/NOTES.md) records what was learned about the game while building this: how its screens behave, what did not work, and why the code does what it does.
+
 ## Writing an addon
 
 1. Create `addons/<name>/<name>.c` and include `tld_host.h`.
