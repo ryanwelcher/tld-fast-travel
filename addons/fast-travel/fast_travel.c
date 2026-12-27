@@ -2479,11 +2479,15 @@ static void page_rebuild(void) {
 // page opens on where they are instead of on the first region.
 static TldMethod *m_log_region_clicked;
 static bool g_select_here;
+static char g_select_scene[STR]; // a row to select instead of the player's own region
 
 static void page_select_here(void) {
     g_select_here = false;
     if (!m_log_region_clicked) return;
-    const char *want = g_here >= 0 && g_here < g_count ? hub_region(&g_houses[g_here]) : scene_is_outdoors() ? g_scene : NULL;
+    char chosen[STR];
+    snprintf(chosen, STR, "%s", g_select_scene);
+    g_select_scene[0] = 0;
+    const char *want = *chosen ? chosen : g_here >= 0 && g_here < g_count ? hub_region(&g_houses[g_here]) : scene_is_outdoors() ? g_scene : NULL;
     if (!want || !*want) return;
     TldObject *regions = NULL, *rows = NULL;
     H->get_field(g_log, f_log_regions, &regions);
@@ -2612,6 +2616,41 @@ static void page_find_labels(void) {
 // here; page_apply_text puts it on screen after the game has had its turn.
 static void page_header(const char *text) { snprintf(g_page_text, sizeof g_page_text, "%s", text); }
 
+static bool g_page_button_live = true; // false: the button is shown greyed, pressing it explains why
+
+// The game's "you can't do that" sound.
+static void error_sound(void) {
+    static TldMethod *play;
+    static bool tried;
+    if (!tried) {
+        tried = true;
+        void *k = class_named("GameAudioManager");
+        if (k) play = H->find_method(k, "PlayGUIError", 0);
+    }
+    if (play) H->invoke(play, NULL, NULL, NULL);
+}
+
+// Greys the button's caption while it can't be used, as the game does.
+static void page_button_look(void) {
+    static TldMethod *get_color, *set_color;
+    static TldObject *seen;
+    static float normal[4];
+    if (!g_page_button) return;
+    if (!get_color) get_color = H->find_method(object_get_class(g_page_button), "get_color", 0);
+    if (!set_color) set_color = H->find_method(object_get_class(g_page_button), "set_color", 1);
+    if (!get_color || !set_color) return;
+    if (seen != g_page_button) {
+        TldObject *boxed = H->invoke(get_color, g_page_button, NULL, NULL);
+        if (!boxed) return;
+        memcpy(normal, H->unbox(boxed), sizeof normal);
+        seen = g_page_button;
+    }
+    float colour[4] = {normal[0], normal[1], normal[2], normal[3]};
+    if (!g_page_button_live) { colour[0] *= 0.4f; colour[1] *= 0.4f; colour[2] *= 0.4f; }
+    void *args[] = {colour};
+    H->invoke(set_color, g_page_button, args, NULL);
+}
+
 static void page_apply_text(void) {
     if (!g_journal_mode || !g_page_turned || !g_log || !*g_page_text) return;
     int32_t state = -1;
@@ -2623,7 +2662,7 @@ static void page_apply_text(void) {
         g_labels_scanned_at = now;
         page_find_labels();
     }
-    if (g_page_button) label_set(g_page_button, g_page_button_text);
+    if (g_page_button) { label_set(g_page_button, g_page_button_text); page_button_look(); }
     // The title is fixed; the line of description under it carries the trip.
     if (g_page_title) label_set(g_page_title, g_page_crumb ? "Locations" : "Fast Travel locations");
     if (g_page_crumb) label_set(g_page_crumb, "Fast Travel");
@@ -2694,12 +2733,96 @@ static void journal_adopt(void) {
     H->log("fast-travel: journal opened by the menu entry, page %d to %d%s", g_page_from, state, threw ? " (failed)" : "");
 }
 
+static char g_last_scene[STR]; // the region row selected most recently
+static double g_last_scene_at;
+
+// After the game's own update, before the frame is drawn. A press of the
+// page's button makes the game build the page afresh, which drops the
+// selection. Catching that here, in the same frame, and putting the page back
+// as it was means the reset is never shown.
+static void journal_late(void) {
+    if (!g_journal_mode || !g_page_turned || !g_log || !g_page_marker || !g_on_page_last_frame) return;
+    int32_t state = -1;
+    H->get_field(g_log, f_log_state, &state);
+    if (state != g_state_cartography || !call_bool(m_log_is_enabled, g_log, NULL)) return;
+    TldObject *regions = NULL;
+    H->get_field(g_log, f_log_regions, &regions);
+    void **region = NULL;
+    int n = list_items(regions, &region);
+    if (n <= 0 || region[0] == g_page_marker) return;
+    g_button_pressed = true;
+    page_fill();
+    if (*g_last_scene && now_seconds() - g_last_scene_at < 1.5) {
+        snprintf(g_select_scene, STR, "%s", g_last_scene);
+        page_select_here();
+    }
+}
+
+// The page's button is the game's Force Reveal toggle: a click rebuilds the
+// whole page, which is seen as a flicker. While the page is ours, the button's
+// list of things to do on a click is made to look empty, and the click is
+// read off the button's own state instead (pressed, then released while the
+// pointer is still on it). The list is put back when the Journal closes.
+static TldObject *g_click_list, *g_click_button;
+static int32_t g_click_saved;
+
+static void page_button_unmute(void) {
+    if (!g_click_list) return;
+    *(int32_t *)((char *)g_click_list + 0x18) = g_click_saved; // List<T>._size
+    g_click_list = g_click_button = NULL;
+}
+
+// Returns true on the frame the button is clicked.
+static bool page_button_clicked(void) {
+    static TldField *f_button_object, *f_on_click;
+    static TldObject *button_type;
+    static TldMethod *get_state;
+    static int32_t last_state;
+    static bool tried, logged;
+    if (!tried) {
+        tried = true;
+        void *k = class_named("UIButton");
+        f_button_object = H->find_field(object_get_class(g_log), "m_ForceRevealButton");
+        if (k) {
+            f_on_click = H->find_field(k, "onClick");
+            get_state = H->find_method(k, "get_state", 0);
+            button_type = H->type_object(k);
+        }
+    }
+    if (!f_button_object || !f_on_click || !get_state || !button_type || !m_go_components_early) return false;
+    if (!g_click_button) {
+        TldObject *object = NULL;
+        H->get_field(g_log, f_button_object, &object);
+        uint8_t inactive = 1;
+        void *args[] = {button_type, &inactive};
+        TldObject *found = object ? H->invoke(m_go_components_early, object, args, NULL) : NULL;
+        size_t count = found ? *(uintptr_t *)((char *)found + 0x18) : 0;
+        TldObject **item = (TldObject **)((char *)found + 0x20);
+        if (!count || !item[0]) return false;
+        TldObject *list = NULL;
+        H->get_field(item[0], f_on_click, &list);
+        if (!list) return false;
+        g_click_button = item[0];
+        g_click_list = list;
+        g_click_saved = *(int32_t *)((char *)list + 0x18);
+        *(int32_t *)((char *)list + 0x18) = 0;
+        last_state = 0;
+        if (!logged) { logged = true; H->log("fast-travel: the page's button no longer rebuilds the page (%d action(s) set aside)", g_click_saved); }
+    }
+    TldObject *boxed = H->invoke(get_state, g_click_button, NULL, NULL);
+    int32_t state = boxed ? *(int32_t *)H->unbox(boxed) : 0;
+    bool clicked = last_state == 2 && state == 1; // pressed, then released over the button
+    last_state = state;
+    return clicked;
+}
+
 // Runs every frame. Returns true while the Journal is the picker.
 static bool journal_update(double now) {
-    if (!g_journal_mode) return false;
+    if (!g_journal_mode) { page_button_unmute(); return false; }
     if (!call_bool(m_log_is_enabled, g_log, NULL)) {
         if (now - g_journal_opened_at < 0.6) return true; // still opening
         g_journal_mode = false;
+        page_button_unmute();
         H->log("fast-travel: journal closed");
         return false;
     }
@@ -2730,6 +2853,7 @@ static bool journal_update(double now) {
         g_button_pressed = g_page_marker != NULL && g_on_page_last_frame;
         page_fill();
     }
+    if (page_button_clicked()) g_button_pressed = true;
     if (g_select_here && !g_button_pressed) page_select_here();
     g_on_page_last_frame = true;
 
@@ -2845,7 +2969,13 @@ static bool journal_update(double now) {
     // it is rebuild the page, which also clears the selection, so a rebuild
     // while the page stays open is the press, and the place travelled to is
     // the one that was selected just before.
-    if (can_go || can_undo) { last_pick = pick; last_pick_at = now; }
+    if (pick >= 0) { last_pick = pick; last_pick_at = now; }
+    g_page_button_live = can_go || can_undo || can_set;
+    // The row selected just now, to go back to after a press that did nothing.
+    if (!g_button_pressed && survey >= 1 && r >= 0 && r < n && region[r]) {
+        get_str_field(region[r], f_sri_scene, g_last_scene);
+        g_last_scene_at = now;
+    }
     bool travel_pressed = H->key_down(cfg_key_go);
     if (g_button_pressed) {
         g_button_pressed = false;
@@ -2854,7 +2984,9 @@ static bool journal_update(double now) {
     }
     if ((travel_pressed || menu_set) && hubs && !origin) {
         if (!can_set) {
-            H->log("fast-travel: set hub chosen, not allowed here");
+            error_sound();
+            hud_now(msg);
+            H->log("fast-travel: set hub refused: %s", msg);
         } else {
             set_hub(&g_houses[g_here]);
             char done[STR + 40];
@@ -2873,7 +3005,13 @@ static bool journal_update(double now) {
         g_select_here = true;
         return true;
     }
-    if (travel_pressed && !can_go) H->log("fast-travel: travel pressed with no place to go to selected");
+    if (travel_pressed && !can_go) {
+        // Say why, the way the game does for an action it refuses, and put
+        // the selection back where it was: the press reset it.
+        error_sound();
+        hud_now(msg);
+        H->log("fast-travel: travel refused: %s", msg);
+    }
     if (can_go && travel_pressed) {
         g_selected = pick;
         g_journal_mode = false;
@@ -3581,6 +3719,7 @@ static void bed_watch(double now) {
 
 void tld_addon_unload(void) {
     if (!H) return;
+    page_button_unmute();
     if (g_pack_open && g_pack && g_pack_panel) {
         pack_settle(false);
         if (call_bool(m_panel_is_enabled, g_pack_panel, NULL)) H->invoke(m_panel_done, g_pack_panel, NULL, NULL);
@@ -3639,6 +3778,7 @@ static void resume_trip(void) {
 void tld_addon_late_update(void) {
     if (!H || !g_journal_ok) return;
     journal_adopt();
+    journal_late();
     page_apply_text();
 }
 
